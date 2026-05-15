@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 class DatabaseHelper(context: Context) :
@@ -42,22 +43,20 @@ class DatabaseHelper(context: Context) :
     }
 
     fun insertHabit(name: String, category: String): Long {
-        val db = writableDatabase
         val values = ContentValues().apply {
             put(COLUMN_HABIT_NAME, name)
             put(COLUMN_HABIT_CATEGORY, category)
             put(COLUMN_HABIT_CREATED_AT, today())
         }
-        return db.insert(TABLE_HABITS, null, values)
+        return writableDatabase.insert(TABLE_HABITS, null, values)
     }
 
     fun updateHabit(id: Int, name: String, category: String): Int {
-        val db = writableDatabase
         val values = ContentValues().apply {
             put(COLUMN_HABIT_NAME, name)
             put(COLUMN_HABIT_CATEGORY, category)
         }
-        return db.update(
+        return writableDatabase.update(
             TABLE_HABITS,
             values,
             "$COLUMN_HABIT_ID = ?",
@@ -67,27 +66,22 @@ class DatabaseHelper(context: Context) :
 
     fun deleteHabit(id: Int) {
         val db = writableDatabase
-        db.delete(
-            TABLE_HABIT_LOGS,
-            "$COLUMN_LOG_HABIT_ID = ?",
-            arrayOf(id.toString())
-        )
-        db.delete(
-            TABLE_HABITS,
-            "$COLUMN_HABIT_ID = ?",
-            arrayOf(id.toString())
-        )
+        db.delete(TABLE_HABIT_LOGS, "$COLUMN_LOG_HABIT_ID = ?", arrayOf(id.toString()))
+        db.delete(TABLE_HABITS, "$COLUMN_HABIT_ID = ?", arrayOf(id.toString()))
     }
 
     fun setHabitCompletedForToday(habitId: Int, completed: Boolean) {
-        val db = writableDatabase
+        setHabitCompletedForDate(habitId = habitId, date = today(), completed = completed)
+    }
+
+    fun setHabitCompletedForDate(habitId: Int, date: String, completed: Boolean) {
         val values = ContentValues().apply {
             put(COLUMN_LOG_HABIT_ID, habitId)
-            put(COLUMN_LOG_DATE, today())
+            put(COLUMN_LOG_DATE, date)
             put(COLUMN_LOG_COMPLETED, if (completed) 1 else 0)
         }
 
-        db.insertWithOnConflict(
+        writableDatabase.insertWithOnConflict(
             TABLE_HABIT_LOGS,
             null,
             values,
@@ -97,9 +91,7 @@ class DatabaseHelper(context: Context) :
 
     fun getAllHabits(): List<Habit> {
         val habits = mutableListOf<Habit>()
-        val db = readableDatabase
-
-        val cursor = db.rawQuery(
+        val cursor = readableDatabase.rawQuery(
             """
             SELECT
                 $COLUMN_HABIT_ID,
@@ -112,29 +104,53 @@ class DatabaseHelper(context: Context) :
             null
         )
 
-        if (cursor.moveToFirst()) {
-            do {
-                val id = cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_HABIT_ID))
-                val name = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_HABIT_NAME))
-                val category = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_HABIT_CATEGORY)) ?: ""
-                val createdAt = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_HABIT_CREATED_AT))
+        cursor.use {
+            if (it.moveToFirst()) {
+                do {
+                    val id = it.getInt(it.getColumnIndexOrThrow(COLUMN_HABIT_ID))
+                    val name = it.getString(it.getColumnIndexOrThrow(COLUMN_HABIT_NAME))
+                    val category = it.getString(it.getColumnIndexOrThrow(COLUMN_HABIT_CATEGORY)) ?: ""
+                    val createdAt = it.getString(it.getColumnIndexOrThrow(COLUMN_HABIT_CREATED_AT))
 
-                habits.add(
-                    Habit(
-                        id = id,
-                        name = name,
-                        category = category,
-                        createdAt = createdAt,
-                        completedToday = isHabitCompletedToday(id),
-                        currentStreak = getCurrentStreak(id),
-                        completionPercentage = getCompletionPercentage(id, createdAt)
+                    habits.add(
+                        Habit(
+                            id = id,
+                            name = name,
+                            category = category,
+                            createdAt = createdAt,
+                            completedToday = isHabitCompletedToday(id),
+                            currentStreak = getCurrentStreak(id),
+                            completionPercentage = getCompletionPercentage(id, createdAt)
+                        )
                     )
-                )
-            } while (cursor.moveToNext())
+                } while (it.moveToNext())
+            }
         }
 
-        cursor.close()
         return habits
+    }
+
+    fun getCategories(): List<String> {
+        val categories = mutableListOf<String>()
+        val cursor = readableDatabase.rawQuery(
+            """
+            SELECT DISTINCT $COLUMN_HABIT_CATEGORY
+            FROM $TABLE_HABITS
+            WHERE TRIM($COLUMN_HABIT_CATEGORY) != ''
+            ORDER BY $COLUMN_HABIT_CATEGORY ASC
+            """.trimIndent(),
+            null
+        )
+
+        cursor.use {
+            if (it.moveToFirst()) {
+                do {
+                    categories.add(it.getString(it.getColumnIndexOrThrow(COLUMN_HABIT_CATEGORY)))
+                } while (it.moveToNext())
+            }
+        }
+
+        return categories
     }
 
     fun getGeneralStats(): GeneralStats {
@@ -148,41 +164,76 @@ class DatabaseHelper(context: Context) :
             0
         }
 
+        val now = LocalDate.now()
+        val weekStart = now.minusDays(6)
+        val monthStart = now.withDayOfMonth(1)
+
         return GeneralStats(
             totalHabits = totalHabits,
             completedToday = completedToday,
             bestStreak = bestStreak,
-            averageCompletion = averageCompletion
+            averageCompletion = averageCompletion,
+            weeklyCompletion = getCompletionPercentageBetween(weekStart, now),
+            monthlyCompletion = getCompletionPercentageBetween(monthStart, now)
         )
     }
 
+    fun getMonthlyLogsForHabit(habitId: Int, yearMonth: YearMonth): Map<String, Boolean> {
+        val startDate = yearMonth.atDay(1).toString()
+        val endDate = yearMonth.atEndOfMonth().toString()
+        val result = mutableMapOf<String, Boolean>()
+
+        val cursor = readableDatabase.rawQuery(
+            """
+            SELECT $COLUMN_LOG_DATE, $COLUMN_LOG_COMPLETED
+            FROM $TABLE_HABIT_LOGS
+            WHERE $COLUMN_LOG_HABIT_ID = ?
+              AND $COLUMN_LOG_DATE BETWEEN ? AND ?
+            ORDER BY $COLUMN_LOG_DATE ASC
+            """.trimIndent(),
+            arrayOf(habitId.toString(), startDate, endDate)
+        )
+
+        cursor.use {
+            if (it.moveToFirst()) {
+                do {
+                    val date = it.getString(it.getColumnIndexOrThrow(COLUMN_LOG_DATE))
+                    val completed = it.getInt(it.getColumnIndexOrThrow(COLUMN_LOG_COMPLETED)) == 1
+                    result[date] = completed
+                } while (it.moveToNext())
+            }
+        }
+
+        return result
+    }
+
     private fun isHabitCompletedToday(habitId: Int): Boolean {
-        val db = readableDatabase
-        val cursor = db.rawQuery(
+        return getHabitLogStatus(habitId, today()) == true
+    }
+
+    fun getHabitLogStatus(habitId: Int, date: String): Boolean? {
+        val cursor = readableDatabase.rawQuery(
             """
             SELECT $COLUMN_LOG_COMPLETED
             FROM $TABLE_HABIT_LOGS
             WHERE $COLUMN_LOG_HABIT_ID = ? AND $COLUMN_LOG_DATE = ?
             LIMIT 1
             """.trimIndent(),
-            arrayOf(habitId.toString(), today())
+            arrayOf(habitId.toString(), date)
         )
 
-        val result = if (cursor.moveToFirst()) {
-            cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_LOG_COMPLETED)) == 1
-        } else {
-            false
+        cursor.use {
+            return if (it.moveToFirst()) {
+                it.getInt(it.getColumnIndexOrThrow(COLUMN_LOG_COMPLETED)) == 1
+            } else {
+                null
+            }
         }
-
-        cursor.close()
-        return result
     }
 
     private fun getCurrentStreak(habitId: Int): Int {
-        val db = readableDatabase
         val completedDates = mutableSetOf<String>()
-
-        val cursor = db.rawQuery(
+        val cursor = readableDatabase.rawQuery(
             """
             SELECT $COLUMN_LOG_DATE
             FROM $TABLE_HABIT_LOGS
@@ -191,15 +242,13 @@ class DatabaseHelper(context: Context) :
             arrayOf(habitId.toString())
         )
 
-        if (cursor.moveToFirst()) {
-            do {
-                completedDates.add(
-                    cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_LOG_DATE))
-                )
-            } while (cursor.moveToNext())
+        cursor.use {
+            if (it.moveToFirst()) {
+                do {
+                    completedDates.add(it.getString(it.getColumnIndexOrThrow(COLUMN_LOG_DATE)))
+                } while (it.moveToNext())
+            }
         }
-
-        cursor.close()
 
         var streak = 0
         var date = LocalDate.now()
@@ -216,11 +265,9 @@ class DatabaseHelper(context: Context) :
         val createdDate = LocalDate.parse(createdAt)
         val todayDate = LocalDate.now()
         val totalDays = ChronoUnit.DAYS.between(createdDate, todayDate).toInt() + 1
-
         if (totalDays <= 0) return 0
 
-        val db = readableDatabase
-        val cursor = db.rawQuery(
+        val cursor = readableDatabase.rawQuery(
             """
             SELECT COUNT(*) AS total_completed
             FROM $TABLE_HABIT_LOGS
@@ -229,15 +276,79 @@ class DatabaseHelper(context: Context) :
             arrayOf(habitId.toString())
         )
 
-        val completedDays = if (cursor.moveToFirst()) {
-            cursor.getInt(cursor.getColumnIndexOrThrow("total_completed"))
-        } else {
-            0
+        val completedDays = cursor.use {
+            if (it.moveToFirst()) {
+                it.getInt(it.getColumnIndexOrThrow("total_completed"))
+            } else {
+                0
+            }
         }
 
-        cursor.close()
+        return ((completedDays.toDouble() / totalDays.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+    }
 
-        return ((completedDays.toDouble() / totalDays.toDouble()) * 100.0).toInt()
+    private fun getCompletionPercentageBetween(start: LocalDate, end: LocalDate): Int {
+        val habits = getHabitCreationDates()
+        if (habits.isEmpty()) return 0
+
+        var possibleDays = 0
+        var completedDays = 0
+
+        habits.forEach { (habitId, createdAt) ->
+            val habitStart = maxOf(start, LocalDate.parse(createdAt))
+            if (!habitStart.isAfter(end)) {
+                possibleDays += ChronoUnit.DAYS.between(habitStart, end).toInt() + 1
+                completedDays += countCompletedBetween(habitId, habitStart, end)
+            }
+        }
+
+        if (possibleDays <= 0) return 0
+        return ((completedDays.toDouble() / possibleDays.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+    }
+
+    private fun getHabitCreationDates(): List<Pair<Int, String>> {
+        val result = mutableListOf<Pair<Int, String>>()
+        val cursor = readableDatabase.rawQuery(
+            """
+            SELECT $COLUMN_HABIT_ID, $COLUMN_HABIT_CREATED_AT
+            FROM $TABLE_HABITS
+            """.trimIndent(),
+            null
+        )
+
+        cursor.use {
+            if (it.moveToFirst()) {
+                do {
+                    result.add(
+                        it.getInt(it.getColumnIndexOrThrow(COLUMN_HABIT_ID)) to
+                            it.getString(it.getColumnIndexOrThrow(COLUMN_HABIT_CREATED_AT))
+                    )
+                } while (it.moveToNext())
+            }
+        }
+
+        return result
+    }
+
+    private fun countCompletedBetween(habitId: Int, start: LocalDate, end: LocalDate): Int {
+        val cursor = readableDatabase.rawQuery(
+            """
+            SELECT COUNT(*) AS completed
+            FROM $TABLE_HABIT_LOGS
+            WHERE $COLUMN_LOG_HABIT_ID = ?
+              AND $COLUMN_LOG_COMPLETED = 1
+              AND $COLUMN_LOG_DATE BETWEEN ? AND ?
+            """.trimIndent(),
+            arrayOf(habitId.toString(), start.toString(), end.toString())
+        )
+
+        cursor.use {
+            return if (it.moveToFirst()) {
+                it.getInt(it.getColumnIndexOrThrow("completed"))
+            } else {
+                0
+            }
+        }
     }
 
     private fun today(): String = LocalDate.now().toString()

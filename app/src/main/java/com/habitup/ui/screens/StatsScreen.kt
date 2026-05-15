@@ -184,6 +184,16 @@ private fun StatsSummaryCard(stats: GeneralStats) {
                 StatsValue("Mejor racha", stats.bestStreak.toString())
                 StatsValue("Promedio", "${stats.averageCompletion}%")
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                StatsValue("Semana", "${stats.weeklyCompletion}%")
+                StatsValue("Mes", "${stats.monthlyCompletion}%")
+            }
         }
     }
 }

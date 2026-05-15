@@ -3,9 +3,10 @@ package com.habitup.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -119,12 +121,16 @@ fun TodayScreen(
                     items(sortedHabits, key = { it.id }) { habit ->
                         TodayHabitCard(
                             habit = habit,
-                            onMarkToday = {
-                                dbHelper.setHabitCompletedForToday(habit.id, true)
+                            onSetToday = { completed ->
+                                dbHelper.setHabitCompletedForToday(habit.id, completed)
                                 refreshHabits()
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
-                                        message = "\"${habit.name}\" registrado para hoy"
+                                        message = if (completed) {
+                                            "\"${habit.name}\" marcado como cumplido"
+                                        } else {
+                                            "\"${habit.name}\" volvió a quedar pendiente"
+                                        }
                                     )
                                 }
                             }
@@ -181,7 +187,7 @@ private fun TodaySummaryCard(
 @Composable
 private fun TodayHabitCard(
     habit: Habit,
-    onMarkToday: () -> Unit
+    onSetToday: (Boolean) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -226,15 +232,18 @@ private fun TodayHabitCard(
             )
 
             if (habit.completedToday) {
-                OutlinedButton(
-                    onClick = {},
-                    enabled = false
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null)
-                    Text("  Hecho hoy")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onSetToday(true) }) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null)
+                        Text("  Hecho hoy")
+                    }
+                    OutlinedButton(onClick = { onSetToday(false) }) {
+                        Icon(Icons.Default.RadioButtonUnchecked, contentDescription = null)
+                        Text("  Desmarcar")
+                    }
                 }
             } else {
-                Button(onClick = onMarkToday) {
+                Button(onClick = { onSetToday(true) }) {
                     Text("Marcar hoy")
                 }
             }

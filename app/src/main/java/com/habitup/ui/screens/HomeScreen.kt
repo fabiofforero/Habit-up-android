@@ -18,11 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.ListAlt
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedButton
@@ -54,7 +55,9 @@ import androidx.compose.ui.unit.dp
 fun HomeScreen(
     onGoToHabits: () -> Unit,
     onGoToToday: () -> Unit,
-    onGoToStats: () -> Unit
+    onGoToStats: () -> Unit,
+    onGoToCalendar: () -> Unit,
+    onGoToReminders: () -> Unit
 ) {
     var showHelpDialog by remember { mutableStateOf(false) }
 
@@ -137,6 +140,40 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Default.Analytics,
                         contentDescription = "Progreso",
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                prominent = false
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            MenuCard(
+                title = "Calendario",
+                subtitle = "Revisa el historial mensual",
+                buttonText = "Ver calendario",
+                onClick = onGoToCalendar,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = "Calendario",
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                prominent = false
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            MenuCard(
+                title = "Recordatorios",
+                subtitle = "Configura una notificación diaria",
+                buttonText = "Configurar",
+                onClick = onGoToReminders,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Recordatorios",
                         modifier = Modifier.size(24.dp)
                     )
                 },
@@ -284,9 +321,11 @@ private fun HelpDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("1. En Mis hábitos puedes crear, editar y eliminar hábitos.")
-                Text("2. En Hoy puedes registrar los hábitos que cumpliste en la fecha actual.")
+                Text("2. En Hoy puedes registrar o desmarcar los hábitos de la fecha actual.")
                 Text("3. En Progreso puedes consultar rachas, porcentaje de cumplimiento y resumen general.")
-                Text("4. Toda la información queda guardada localmente en el dispositivo.")
+                Text("4. En Calendario puedes revisar el historial mensual por hábito.")
+                Text("5. En Recordatorios puedes activar una notificación diaria sin internet.")
+                Text("6. Toda la información queda guardada localmente en el dispositivo.")
             }
         },
         confirmButton = {
